@@ -15,6 +15,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -283,6 +287,26 @@ private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
     }
 }
 
+
+@Composable
+private fun AuraLogoMark(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val upper = Path().apply {
+            moveTo(size.width * 0.06f, size.height * 0.48f)
+            cubicTo(size.width * 0.30f, size.height * 0.05f, size.width * 0.43f, size.height * 0.12f, size.width * 0.58f, size.height * 0.34f)
+            cubicTo(size.width * 0.73f, size.height * 0.56f, size.width * 0.82f, size.height * 0.57f, size.width * 0.98f, size.height * 0.20f)
+        }
+        val lower = Path().apply {
+            moveTo(size.width * 0.06f, size.height * 0.60f)
+            cubicTo(size.width * 0.28f, size.height * 0.34f, size.width * 0.43f, size.height * 0.42f, size.width * 0.59f, size.height * 0.58f)
+            cubicTo(size.width * 0.75f, size.height * 0.74f, size.width * 0.87f, size.height * 0.65f, size.width * 0.98f, size.height * 0.44f)
+        }
+        val glow = Brush.linearGradient(listOf(Color(0xFFB8AEFF), Color(0xFF8D7BFF), Color(0xFFE2DFFF)))
+        drawPath(upper, glow, style = Stroke(width = size.height * 0.085f, cap = StrokeCap.Round))
+        drawPath(lower, glow, style = Stroke(width = size.height * 0.055f, cap = StrokeCap.Round))
+    }
+}
+
 @Composable
 private fun HomeScreen(
     tracks: List<LocalTrack>,
@@ -303,9 +327,13 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Good evening,", color = Muted, fontSize = 18.sp)
-                    Text("AURA MUSIC", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AuraLogoMark(Modifier.size(width = 48.dp, height = 38.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("Good evening,", color = Muted, fontSize = 18.sp)
+                        Text("AURA MUSIC", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    }
                 }
                 GlassCircleButton(Icons.Default.NotificationsNone, "Notifications", onClick = {})
             }
