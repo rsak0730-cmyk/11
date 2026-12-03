@@ -15,3 +15,7 @@ A native Android offline music player with a dark liquid-glass-inspired interfac
 4. Run the `app` configuration on an Android device or emulator (API 26+).
 
 The app requests access to local audio files only. It does not upload or transmit music files.
+
+
+## APK builds
+Debug APKs are built automatically by GitHub Actions on pushes. See the Actions tab for the latest build artifact.
