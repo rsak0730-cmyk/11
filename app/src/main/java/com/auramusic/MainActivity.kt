@@ -328,8 +328,7 @@ private fun HomeScreen(
                     Column(Modifier.align(Alignment.CenterStart).padding(24.dp)) {
                         Text("YOUR MUSIC", color = Color(0xFFD5D7E7), fontSize = 11.sp, letterSpacing = 2.sp)
                         Spacer(Modifier.height(9.dp))
-                        Text("Made for
-your moments", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("Made for\\nyour moments", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (tracks.isEmpty()) "Your offline library starts here." else "${tracks.size} songs on this device",
