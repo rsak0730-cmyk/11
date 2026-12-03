@@ -145,7 +145,15 @@ private fun AuraTheme(content: @Composable () -> Unit) {
             onBackground = Color(0xFFF5F5FC),
             onSurface = Color(0xFFF5F5FC)
         ),
-        content = content
+        content = {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Ink,
+                contentColor = Color(0xFFF5F5FC)
+            ) {
+                content()
+            }
+        }
     )
 }
 
