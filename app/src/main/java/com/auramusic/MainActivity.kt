@@ -16,58 +16,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -75,15 +41,28 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+private val Ink = Color(0xFF070A12)
+private val Muted = Color(0xFFADB4C7)
+private val Violet = Color(0xFF9B8CFF)
+private val Glass = Color(0x3AFFFFFF)
 
 data class LocalTrack(
     val id: Long,
     val title: String,
     val artist: String,
     val album: String,
-    val artwork: Uri?,
+    val albumId: Long,
+    val duration: Long,
     val uri: Uri
-)
+) {
+    val artwork: Uri
+        get() = ContentUris.withAppendedId(
+            Uri.parse("content://media/external/audio/albumart"), albumId
+        )
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,22 +70,22 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.decorView.systemUiVisibility =
-            (android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
 
         val player = ExoPlayer.Builder(this).build()
         setContent {
             AuraTheme {
                 AuraApp(
                     player = player,
-                    scanTracks = { queryLocalAudio() }
+                    scanTracks = { readLocalTracks() }
                 )
             }
         }
     }
 
-    private fun queryLocalAudio(): List<LocalTrack> {
+    private fun readLocalTracks(): List<LocalTrack> {
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -117,9 +96,10 @@ class MainActivity : ComponentActivity() {
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION
         )
-        val tracks = mutableListOf<LocalTrack>()
+        val result = mutableListOf<LocalTrack>()
         contentResolver.query(
             collection,
             projection,
@@ -131,48 +111,53 @@ class MainActivity : ComponentActivity() {
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val albumId = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID))
-                tracks += LocalTrack(
+                val albumId = cursor.getLong(albumIdCol)
+                result += LocalTrack(
                     id = id,
                     title = cursor.getString(titleCol) ?: "Unknown title",
-                    artist = cursor.getString(artistCol)?.takeIf { it != "<unknown>" } ?: "Unknown artist",
-                    album = cursor.getString(albumCol) ?: "Unknown album",
-                    artwork = ContentUris.withAppendedId(
-                        "content://media/external/audio/albumart".let(Uri::parse), albumId
-                    ),
+                    artist = cursor.getString(artistCol)?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
+                    album = cursor.getString(albumCol)?.takeUnless { it == "<unknown>" } ?: "Unknown album",
+                    albumId = albumId,
+                    duration = cursor.getLong(durationCol),
                     uri = ContentUris.withAppendedId(collection, id)
                 )
             }
         }
-        return tracks
+        return result
     }
 }
 
 @Composable
 private fun AuraTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(
-        background = Color(0xFF090D14),
-        surface = Color(0xFF171B25),
-        primary = Color(0xFFE6E9F5),
-        onBackground = Color(0xFFF4F5FA),
-        onSurface = Color(0xFFF4F5FA)
-    ), content = content)
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = Ink,
+            surface = Color(0xFF171A28),
+            primary = Violet,
+            onBackground = Color(0xFFF5F5FC),
+            onSurface = Color(0xFFF5F5FC)
+        ),
+        content = content
+    )
 }
 
 @Composable
 private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
-    var tracks by remember { mutableStateOf(emptyList<LocalTrack>()) }
-    var current by remember { mutableStateOf<LocalTrack?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf("Home") }
-    var permissionGranted by remember {
-        mutableStateOf(false)
-    }
-
     val context = LocalContext.current
+    var tracks by remember { mutableStateOf(emptyList<LocalTrack>()) }
+    var recent by remember { mutableStateOf(emptyList<LocalTrack>()) }
+    var current by remember { mutableStateOf<LocalTrack?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("Home") }
+    var libraryFilter by remember { mutableStateOf("Songs") }
+    var showPlayer by remember { mutableStateOf(false) }
+    var permissionGranted by remember { mutableStateOf(false) }
+
     val permission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -187,8 +172,15 @@ private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val index = player.currentMediaItemIndex
+                current = tracks.getOrNull(index)
+                current?.let { selected ->
+                    recent = (listOf(selected) + recent.filterNot { it.id == selected.id }).take(12)
+                }
             }
         }
         player.addListener(listener)
@@ -199,200 +191,422 @@ private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
     }
 
     LaunchedEffect(Unit) {
-        permissionGranted = ContextCompat.checkSelfPermission(
-            context,
-            permission
-        ) == PackageManager.PERMISSION_GRANTED
+        permissionGranted = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
         if (permissionGranted) tracks = scanTracks()
     }
 
-    val filtered = tracks.filter {
-        it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true)
+    val visibleTracks = tracks.filter {
+        query.isBlank() || it.title.contains(query, true) ||
+            it.artist.contains(query, true) || it.album.contains(query, true)
     }
-    val playTrack: (LocalTrack) -> Unit = { track ->
-        current = track
-        player.setMediaItem(MediaItem.fromUri(track.uri))
+
+    fun play(track: LocalTrack) {
+        val index = tracks.indexOfFirst { it.id == track.id }
+        if (index < 0) return
+        player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, index, 0L)
         player.prepare()
         player.play()
+        current = track
+        recent = (listOf(track) + recent.filterNot { it.id == track.id }).take(12)
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF252B3B), Color(0xFF10141D), Color(0xFF070A10))
-                )
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF171B30), Color(0xFF080B14), Color(0xFF05070D)),
+                start = androidx.compose.ui.geometry.Offset.Zero,
+                end = androidx.compose.ui.geometry.Offset(900f, 1700f)
             )
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 42.dp, bottom = 92.dp)
-        ) {
+        if (showPlayer && current != null) {
+            NowPlayingScreen(
+                track = current!!,
+                player = player,
+                playing = playing,
+                onBack = { showPlayer = false },
+                onToggle = { if (player.isPlaying) player.pause() else player.play() },
+                onNext = { if (player.hasNextMediaItem()) player.seekToNextMediaItem() },
+                onPrevious = { if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() }
+            )
+        } else {
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().padding(bottom = 112.dp)
+            ) {
+                when (tab) {
+                    "Home" -> HomeScreen(
+                        tracks = tracks,
+                        recent = recent,
+                        current = current,
+                        onScan = {
+                            if (permissionGranted) tracks = scanTracks()
+                            else permissionLauncher.launch(permission)
+                        },
+                        onPlay = ::play,
+                        onOpenPlayer = { showPlayer = true }
+                    )
+                    "Search" -> SearchScreen(
+                        query = query,
+                        onQuery = { query = it },
+                        tracks = visibleTracks,
+                        onPlay = ::play
+                    )
+                    else -> LibraryScreen(
+                        tracks = tracks,
+                        filter = libraryFilter,
+                        onFilter = { libraryFilter = it },
+                        onPlay = ::play
+                    )
+                }
+            }
+
+            if (current != null) {
+                MiniPlayer(
+                    track = current!!,
+                    playing = playing,
+                    onOpen = { showPlayer = true },
+                    onToggle = { if (player.isPlaying) player.pause() else player.play() },
+                    onNext = { if (player.hasNextMediaItem()) player.seekToNextMediaItem() },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(
+                        start = 14.dp, end = 14.dp, bottom = 88.dp
+                    )
+                )
+            }
+
+            BottomBar(
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    tracks: List<LocalTrack>,
+    recent: List<LocalTrack>,
+    current: LocalTrack?,
+    onScan: () -> Unit,
+    onPlay: (LocalTrack) -> Unit,
+    onOpenPlayer: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("Good evening,", color = Color(0xFFB7BDCD), fontSize = 18.sp)
+                    Text("Good evening,", color = Muted, fontSize = 18.sp)
                     Text("AURA MUSIC", fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 }
-                GlassIcon(Icons.Default.MusicNote, "Local music")
+                GlassCircleButton(Icons.Default.NotificationsNone, "Notifications", onClick = {})
             }
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                item {
-                    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                        Column(Modifier.padding(22.dp)) {
-                            Text("YOUR MUSIC, YOUR WAY", color = Color(0xFFBFC5D5), fontSize = 11.sp, letterSpacing = 2.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text("Your offline
-soundtrack.", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                if (tracks.isEmpty()) "Scan your device to find music stored locally." else "${tracks.size} songs found on this device.",
-                                color = Color(0xFFB9C0D0), fontSize = 14.sp
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    color = Color(0x44FFFFFF),
-                                    shape = CircleShape,
-                                    modifier = Modifier.clickable {
-                                        if (permissionGranted) tracks = scanTracks()
-                                        else permissionLauncher.launch(permission)
-                                    }.border(1.dp, Color(0x66FFFFFF), CircleShape)
-                                ) {
-                                    Row(Modifier.padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.SmartDisplay, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(if (tracks.isEmpty()) "Scan music" else "Rescan")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (selectedTab == "Search") "Search your music" else "On this device", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("${tracks.size} tracks", color = Color(0xFF9EA6B8), fontSize = 12.sp)
-                    }
-                }
-                if (selectedTab == "Search") {
-                    item {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                            placeholder = { Text("Songs, artists, albums") },
-                            leadingIcon = { Icon(Icons.Default.Search, null) },
-                            singleLine = true
+        }
+        item {
+            GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 20.dp), radius = 38.dp) {
+                Box(Modifier.fillMaxWidth().height(236.dp)) {
+                    if (tracks.isNotEmpty()) {
+                        AsyncImage(
+                            model = tracks.first().artwork,
+                            contentDescription = "Local album artwork",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            alpha = 0.42f
                         )
                     }
-                }
-                if (filtered.isEmpty()) {
-                    item {
+                    Box(Modifier.fillMaxSize().background(
+                        Brush.horizontalGradient(listOf(Color(0xD9080B16), Color(0x55222B45), Color(0x33070A12)))
+                    ))
+                    Column(Modifier.align(Alignment.CenterStart).padding(24.dp)) {
+                        Text("YOUR MUSIC", color = Color(0xFFD5D7E7), fontSize = 11.sp, letterSpacing = 2.sp)
+                        Spacer(Modifier.height(9.dp))
+                        Text("Made for
+your moments", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            if (tracks.isEmpty()) "Your local songs will appear here after scanning." else "No matching songs.",
-                            color = Color(0xFF9EA6B8),
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+                            if (tracks.isEmpty()) "Your offline library starts here." else "${tracks.size} songs on this device",
+                            color = Color(0xFFD0D2DF), fontSize = 14.sp
                         )
-                    }
-                } else {
-                    items(filtered, key = { it.id }) { track ->
-                        TrackRow(track = track, selected = current?.id == track.id, onClick = { playTrack(track) })
+                        Spacer(Modifier.height(16.dp))
+                        GlassActionButton(
+                            label = if (tracks.isEmpty()) "Find my music" else "Play music",
+                            icon = Icons.Default.PlayArrow,
+                            onClick = { if (tracks.isEmpty()) onScan() else onPlay(tracks.first()) }
+                        )
                     }
                 }
             }
         }
-
-        if (current != null) {
-            MiniPlayer(
-                track = current!!,
-                playing = isPlaying,
-                onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
-                onNext = {
-                    val index = tracks.indexOfFirst { it.id == current?.id }
-                    if (index >= 0 && tracks.isNotEmpty()) playTrack(tracks[(index + 1) % tracks.size])
-                },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 78.dp, start = 14.dp, end = 14.dp)
-            )
+        item {
+            SectionHeading("Recently Played", if (recent.isEmpty()) " " else "${recent.size} tracks")
         }
-
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(Color(0xCC171B25))
-                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(30.dp))
-                .padding(vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            BottomTab("Home", Icons.Default.Home, selectedTab == "Home") { selectedTab = "Home" }
-            BottomTab("Search", Icons.Default.Search, selectedTab == "Search") { selectedTab = "Search" }
-            BottomTab("Library", Icons.Default.LibraryMusic, selectedTab == "Library") { selectedTab = "Library" }
+        if (recent.isEmpty()) {
+            item {
+                EmptyPanel(
+                    title = if (tracks.isEmpty()) "No music found yet" else "Nothing played yet",
+                    subtitle = if (tracks.isEmpty()) "Allow access to audio files to show your real music." else "Play a song and it will appear here.",
+                    action = if (tracks.isEmpty()) "Scan device" else null,
+                    onAction = onScan
+                )
+            }
+        } else {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    recent.forEach { track ->
+                        ArtworkCard(track = track, onClick = { onPlay(track) })
+                    }
+                }
+            }
+        }
+        item { SectionHeading("Your Music", "${tracks.size} songs") }
+        if (tracks.isEmpty()) {
+            item {
+                EmptyPanel(
+                    title = "Your library is empty",
+                    subtitle = "AURA MUSIC only shows audio files stored on this device. Nothing is preloaded.",
+                    action = "Scan device",
+                    onAction = onScan
+                )
+            }
+        } else {
+            items(tracks.take(8), key = { it.id }) { track ->
+                TrackRow(track = track, selected = current?.id == track.id, onClick = { onPlay(track) })
+            }
         }
     }
 }
 
 @Composable
-private fun GlassPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(34.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0x66FFFFFF), Color(0x1EFFFFFF), Color(0x331C2638))
-                )
+private fun SearchScreen(
+    query: String,
+    onQuery: (String) -> Unit,
+    tracks: List<LocalTrack>,
+    onPlay: (LocalTrack) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        Text("Search", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            placeholder = { Text("Search songs, artists, albums") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear") } },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Violet,
+                unfocusedBorderColor = Color(0x557F849A),
+                focusedContainerColor = Color(0x331FFFFFFF),
+                unfocusedContainerColor = Color(0x221FFFFFFF)
             )
-            .border(1.dp, Color(0x88FFFFFF), RoundedCornerShape(34.dp))
-    ) { content() }
+        )
+        Spacer(Modifier.height(18.dp))
+        if (tracks.isEmpty()) {
+            EmptyPanel(
+                title = if (query.isBlank()) "Search your offline library" else "No matching tracks",
+                subtitle = if (query.isBlank()) "Search runs on music found on this device." else "Try a different song, artist or album name."
+            )
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
+                items(tracks, key = { it.id }) { track -> TrackRow(track, false) { onPlay(track) } }
+            }
+        }
+    }
 }
 
 @Composable
-private fun GlassIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String) {
-    Box(
-        Modifier.size(52.dp).clip(CircleShape)
-            .background(Color(0x33FFFFFF))
-            .border(1.dp, Color(0x77FFFFFF), CircleShape),
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = Color.White) }
+private fun LibraryScreen(
+    tracks: List<LocalTrack>,
+    filter: String,
+    onFilter: (String) -> Unit,
+    onPlay: (LocalTrack) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Your Library", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("${tracks.size}", color = Muted, fontSize = 13.sp)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Songs", "Albums", "Artists").forEach { label ->
+                FilterChip(
+                    selected = filter == label,
+                    onClick = { onFilter(label) },
+                    label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF6D62B7),
+                        selectedLabelColor = Color.White,
+                        labelColor = Muted
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (filter) {
+            "Albums" -> {
+                val albums = tracks.distinctBy { it.album + it.artist }
+                if (albums.isEmpty()) EmptyPanel("No albums found", "Albums from your device will appear here.")
+                else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(albums, key = { it.id }) { track ->
+                        TrackRow(track, false) { onPlay(track) }
+                    }
+                }
+            }
+            "Artists" -> {
+                val artists = tracks.distinctBy { it.artist }
+                if (artists.isEmpty()) EmptyPanel("No artists found", "Artists from your device will appear here.")
+                else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(artists, key = { it.id }) { track ->
+                        TrackRow(track, false) { onPlay(track) }
+                    }
+                }
+            }
+            else -> {
+                if (tracks.isEmpty()) EmptyPanel("No songs found", "Scan or add audio files to your device to build your library.")
+                else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(tracks, key = { it.id }) { track -> TrackRow(track, false) { onPlay(track) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingScreen(
+    track: LocalTrack,
+    player: ExoPlayer,
+    playing: Boolean,
+    onBack: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit
+) {
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(player, track.id) {
+        while (true) {
+            position = player.currentPosition.coerceAtLeast(0L)
+            duration = player.duration.takeIf { it > 0 } ?: track.duration
+            delay(500)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            GlassCircleButton(Icons.Default.KeyboardArrowDown, "Back", onBack)
+            Text("NOW PLAYING", color = Muted, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            GlassCircleButton(Icons.Default.MoreVert, "More options", onClick = {})
+        }
+        Spacer(Modifier.weight(0.4f))
+        GlassPanel(Modifier.fillMaxWidth(), radius = 34.dp) {
+            AsyncImage(
+                model = track.artwork,
+                contentDescription = "Album artwork for ${track.title}",
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(7.dp).clip(RoundedCornerShape(28.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        }
+        Spacer(Modifier.height(28.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(track.title, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            GlassCircleButton(Icons.Default.FavoriteBorder, "Like", onClick = {})
+        }
+        Spacer(Modifier.height(24.dp))
+        Slider(
+            value = if (duration > 0) position.coerceAtMost(duration).toFloat() / duration else 0f,
+            onValueChange = { fraction -> if (duration > 0) player.seekTo((fraction * duration).toLong()) },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Violet, inactiveTrackColor = Color(0x447F849A))
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(position), color = Muted, fontSize = 12.sp)
+            Text(formatTime(duration), color = Muted, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, "Previous", modifier = Modifier.size(34.dp)) }
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF7469C6),
+                modifier = Modifier.size(76.dp).clickable(onClick = onToggle)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", modifier = Modifier.size(38.dp))
+                }
+            }
+            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp)) }
+        }
+        Spacer(Modifier.weight(0.6f))
+        GlassPanel(Modifier.fillMaxWidth(), radius = 22.dp) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.QueueMusic, null, tint = Violet)
+                Spacer(Modifier.width(12.dp))
+                Text("Playing from your device library", color = Muted, fontSize = 13.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun ArtworkCard(track: LocalTrack, onClick: () -> Unit) {
+    Column(Modifier.width(138.dp).clickable(onClick = onClick)) {
+        AsyncImage(
+            model = track.artwork,
+            contentDescription = "Artwork for ${track.album}",
+            modifier = Modifier.fillMaxWidth().height(142.dp).clip(RoundedCornerShape(22.dp))
+                .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
 private fun TrackRow(track: LocalTrack, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) Color(0x553D526D) else Color(0x221FFFFFFF))
-            .clickable(onClick = onClick)
-            .padding(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(if (selected) Color(0x553D416E) else Color(0x1EFFFFFF))
+            .clickable(onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (track.artwork != null) {
-            AsyncImage(model = track.artwork, contentDescription = "Album artwork", modifier = Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)))
-        } else {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF30394A)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Album, null)
-            }
-        }
+        AsyncImage(
+            model = track.artwork,
+            contentDescription = "Album artwork",
+            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, color = Color(0xFFB1B8C8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${track.artist} • ${track.album}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Default.PlayArrow, null, tint = Color(0xFFDDE3F1))
+        Icon(Icons.Default.PlayArrow, null, tint = Color(0xFFE5E5F2))
     }
 }
 
@@ -400,37 +614,130 @@ private fun TrackRow(track: LocalTrack, selected: Boolean, onClick: () -> Unit) 
 private fun MiniPlayer(
     track: LocalTrack,
     playing: Boolean,
-    onPlayPause: () -> Unit,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier.clip(RoundedCornerShape(24.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xEE303744), Color(0xEE171B24))))
-            .border(1.dp, Color(0x99FFFFFF), RoundedCornerShape(24.dp))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xEE39374F), Color(0xF0191D2B))))
+            .border(1.dp, Color(0x88FFFFFF), RoundedCornerShape(24.dp))
+            .clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (track.artwork != null) AsyncImage(track.artwork, null, Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)))
-        else Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF30394A)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null) }
-        Spacer(Modifier.width(10.dp))
+        AsyncImage(track.artwork, null, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFB5BDCC), fontSize = 11.sp)
+            Text(track.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onPlayPause) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause") }
+        IconButton(onClick = onToggle) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause") }
         IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next track") }
     }
 }
 
 @Composable
-private fun BottomTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val tint by animateColorAsState(if (selected) Color.White else Color(0xFF9299A8), label = "tabTint")
-    Column(
-        Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun BottomBar(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+            .background(Color(0xE91A1D2A))
+            .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(30.dp))
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
-        Text(label, color = tint, fontSize = 10.sp)
+        listOf(
+            Triple("Home", Icons.Default.Home, "Home"),
+            Triple("Search", Icons.Default.Search, "Search"),
+            Triple("Library", Icons.Default.LibraryMusic, "Your Library")
+        ).forEach { (key, icon, label) ->
+            val tint by animateColorAsState(if (selected == key) Color.White else Color(0xFF969CAF), label = "navTint")
+            Column(
+                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onSelect(key) }
+                    .background(if (selected == key) Color(0x554D4B83) else Color.Transparent)
+                    .padding(horizontal = 18.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                Text(label, color = tint, fontSize = 10.sp)
+            }
+        }
     }
+}
+
+@Composable
+private fun SectionHeading(title: String, trailing: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(trailing, color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun EmptyPanel(
+    title: String,
+    subtitle: String,
+    action: String? = null,
+    onAction: () -> Unit = {}
+) {
+    GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 20.dp), radius = 25.dp) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.Start) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Spacer(Modifier.height(5.dp))
+            Text(subtitle, color = Muted, fontSize = 13.sp)
+            if (action != null) {
+                Spacer(Modifier.height(14.dp))
+                GlassActionButton(action, Icons.Default.FolderOpen, onAction)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassPanel(
+    modifier: Modifier = Modifier,
+    radius: androidx.compose.ui.unit.Dp = 28.dp,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier.clip(RoundedCornerShape(radius))
+            .background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF), Color(0x331E2740))))
+            .border(1.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x337F8DAD), Color(0x77969CC5))), RoundedCornerShape(radius))
+    ) { content() }
+}
+
+@Composable
+private fun GlassActionButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(Color(0x44FFFFFF))
+            .border(1.dp, Color(0x88FFFFFF), CircleShape)
+            .clickable(onClick = onClick).padding(horizontal = 17.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun GlassCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(Color(0x33FFFFFF))
+            .border(1.dp, Color(0x77FFFFFF), CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, description, tint = Color.White) }
+}
+
+private fun formatTime(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60)
 }
