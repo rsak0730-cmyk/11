@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -115,7 +116,8 @@ class MainActivity : ComponentActivity() {
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID
         )
         val tracks = mutableListOf<LocalTrack>()
         contentResolver.query(
@@ -170,6 +172,7 @@ private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
         mutableStateOf(false)
     }
 
+    val context = LocalContext.current
     val permission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -197,7 +200,7 @@ private fun AuraApp(player: ExoPlayer, scanTracks: () -> List<LocalTrack>) {
 
     LaunchedEffect(Unit) {
         permissionGranted = ContextCompat.checkSelfPermission(
-            androidx.compose.ui.platform.LocalContext.current,
+            context,
             permission
         ) == PackageManager.PERMISSION_GRANTED
         if (permissionGranted) tracks = scanTracks()
